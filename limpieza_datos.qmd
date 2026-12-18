@@ -1,0 +1,90 @@
+
+
+## Librerías necesarias
+```{r}
+library(arrow) # Para leer los archivos .parquet
+library(dplyr)
+library(tidyr)
+library(lubridate)
+library(stringr)
+```
+
+## Cargar los DataFrames cuando hay nuevos datos
+```{r}
+tabla_partidos <- read_parquet('partidos.parquet')
+tabla_jugadores <- read_parquet('info_jugadores.parquet')
+tabla_tiros <- read_parquet('tiros.parquet')
+tabla_valoraciones <- read_parquet('jugadores.parquet')
+```
+
+## Seleccionar las columnas útiles y los registros necesarios para el análisis
+```{r}
+# Tabla de los partidos
+partidos_limpios <- tabla_partidos |> 
+    mutate(
+        phase_name = str_remove(tournament.name, "^[^,]*,\\s*"),
+        date_time = as_datetime(startTimestamp, tz = 'UTC'),
+        date_time = with_tz(date_time, 'Europe/Madrid'),
+        date = as.Date(date_time)) |>    
+    select(
+        competition_id = tournament.uniqueTournament.id, competition = tournament.uniqueTournament.name,
+        #season = season.name, 
+        season_year = season.year,
+        country = tournament.category.country.name,
+        match_id = id, round = roundInfo.round, phase = roundInfo.name, phase_name, date_time,
+        home_team_id = homeTeam.id, home_team = homeTeam.name,
+        away_team_id = awayTeam.id, away_team = awayTeam.name,
+        match_status = status.description) |> 
+    filter(date_time >= as_date('2026/01/01'))
+
+write_parquet(partidos_limpios, 'tabla_partidos.parquet')
+
+# Tabla de los tiros
+tiros_limpios <- tabla_tiros |> 
+    select(match_id, shot_id, player_id, is_home = isHome, result = shotType, goal_type = goalType, 
+        situation, body_part = bodyPart, xg, xgot, time_seconds = timeSeconds, added_time = addedTime,
+        player_coord_x = playerCoordinates.x, player_coord_y = playerCoordinates.y) |> 
+    filter(match_id %in% partidos_limpios$match_id)
+
+write_parquet(tiros_limpios, 'tabla_tiros.parquet')
+
+# Tabla de los ratings por partido
+valoraciones_limpias <- tabla_valoraciones |> 
+    select(match_id, team_id, player_id = player.id, shirt_number = shirtNumber, substitute, 
+        market_value = player.proposedMarketValueRaw.value, 
+        minutes_played = statistics.minutesPlayed, rating = statistics.ratingVersions.original) |> 
+    filter(match_id %in% partidos_limpios$match_id)
+
+write_parquet(valoraciones_limpias, 'tabla_valoraciones.parquet')
+
+# Tabla de la información de los jugadores
+jugadores_limpios <- tabla_jugadores |> 
+    unnest_wider(
+        player_positions,
+        names_sep = '_'
+    ) |> 
+    select(player_id, player_name, 
+        player_pos_1 = player_positions_1,
+        player_pos_2 = player_positions_2,
+        player_pos_3 = player_positions_3, 
+        player_preferred_foot, player_height, player_weight, 
+        player_date_birth, player_country, player_gender) |>
+    filter(player_id %in% tiros_limpios$player_id) 
+
+write_parquet(jugadores_limpios, 'tabla_jugadores.parquet')
+```
+
+## Cargar las tablas
+```{r}
+tabla_partidos <- read_parquet('tabla_partidos.parquet')
+tabla_jugadores <- read_parquet('tabla_jugadores.parquet')
+tabla_tiros <- read_parquet('tabla_tiros.parquet')
+tabla_valoraciones <- read_parquet('tabla_valoraciones.parquet')
+```
+
+
+```{r}
+
+
+
+```
